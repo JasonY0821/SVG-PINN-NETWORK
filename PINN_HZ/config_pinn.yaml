@@ -1,0 +1,318 @@
+# config_pinn.yaml - Updated version
+# PINN Configuration - Strictly follow paper parameters
+
+# Basic configuration
+project_name: "vascular_fluid_dynamics_pinn"
+output_dir: "pinn_results"
+device: "cpu"  # Auto detect: 'cuda' if torch.cuda.is_available() else 'cpu'
+
+# Geometry generation configuration
+geometry:
+  r_max: 0.006      # Maximum radius (m)
+  length: 0.3       # Vessel length (m)
+  generate_new: true  # Whether to generate new geometries
+  n_geometries: 9    # Number of geometries
+  curvature_levels: ["low", "medium", "high"]
+  stenosis_levels: ["mild", "moderate", "severe"]
+  coord_scale: 0.011  #std deviation of geometry
+  wall_threshold: 0.001 #wall threshold
+
+  # New: feature order and normalization settings
+  feature_order:
+    - 'x'          # coordinate x
+    - 'y'          # coordinate y
+    - 'z'          # coordinate z
+    - 'S1'         # geometry parameter S1
+    - 'S3'         # geometry parameter S3
+    - 'S4'         # geometry parameter S4
+    - 'A'          # geometry parameter A
+    - 'd_wall'     # TSC feature 1: normalized wall distance
+    - 'A_r'        # TSC feature 2: area ratio
+    - 'd_cl'       # TSC feature 3: normalized centerline distance
+    - 'c_hat_x'    # TSC feature 4: centerline direction x component
+    - 'c_hat_y'    # TSC feature 5: centerline direction y component
+    - 'c_hat_z'    # TSC feature 6: centerline direction z component
+    - 'r_y'        # TSC feature 7: local coordinate y
+    - 'r_z'        # TSC feature 8: local coordinate z
+    - 'd_cl_d_wall' # TSC feature 9: interaction term 1
+    - 'r_y_d_wall'  # TSC feature 10: interaction term 2
+    - 'r_z_d_wall'  # TSC feature 11: interaction term 3
+    - 'd_cl_r_y'    # TSC feature 12: interaction term 4
+    - 'd_cl_r_z'    # TSC feature 13: interaction term 5
+    - 'd_cl_sq'     # TSC feature 14: quadratic term
+
+  normalization:
+    normalize_xyz: true      # normalize coordinates
+    normalize_lambda: true   # normalize geometry parameters
+    normalize_tsc: false     # do not normalize TSC features (keep physical meaning)
+    normalize_output: true   # normalize output (velocity and pressure)
+  #
+  stl_dir: "pinn_results/stl_output/stl_files"
+
+# Data configuration
+data:
+  # Unified key name settings
+  key_names:
+    coordinates: 'xyz'              # 3D coordinates
+    geometry_params: 'lambda_params' # geometry parameters
+    tsc_features: 'tsc_features'    # TSC features
+    velocity: 'velocity'            # velocity
+    pressure: 'pressure'            # pressure
+    points: 'points'                # raw point coordinates (not normalized)
+
+  # Data parameters
+  normalize: true
+  train_split_ratio: 0.8
+  batch_size: 1000
+  max_geometries: null
+  v_max: 0.12
+  # inlet_velocities for every geometry
+  inlet_velocities:
+    vessel_S15.0_S34.0_A0.500: 0.12
+    vessel_S15.0_S34.0_A0.250: 0.12
+    vessel_S15.0_S34.0_A0.375: 0.12
+  # the default_inlet_velocity for the geometry
+  default_inlet_velocity: 0.12
+  #he default_inlet_pressure for the geometry
+  inlet_pressures:
+    vessel_S15.0_S34.0_A0.500: 3913.0
+    vessel_S15.0_S34.0_A0.600: 5500.0
+    vessel_S15.0_S34.0_A0.700: 6955.0
+  default_inlet_pressure: 6500.0
+
+  ## geometry names for training
+  geometry_names: ["vessel_S15.0_S34.0_A0.500","vessel_S15.0_S34.0_A0.600","vessel_S15.0_S34.0_A0.700"]
+#  geometry_names: ["vessel_S15.0_S34.0_A0.250", "vessel_S15.0_S34.0_A0.375", "vessel_S15.0_S34.0_A0.500"]
+#  geometry_names: ["vessel_S13.0_S32.0_A0.250", "vessel_S13.0_S32.0_A0.375", "vessel_S13.0_S32.0_A0.500"]
+#  geometry_names: ["vessel_S14.0_S33.0_A0.250", "vessel_S14.0_S33.0_A0.375", "vessel_S14.0_S33.0_A0.500"]
+
+
+
+# Model configuration
+model:
+  type: "standard"
+  hidden_dim: 512
+  num_layers: 6
+  use_hard_boundary: true
+  hard_boundary_power: 8
+  use_initial_field: true  # initial field estimator
+  compute_wss_in_network: true  # calculate WSS in network
+
+  # Input dimension configuration (must match feature_order)
+  input_dimensions:
+    xyz_dim: 3
+    lambda_dim: 4
+    tsc_dim: 14
+    total_input_dim: 21  # 3 + 4 + 14
+
+# Loss function configuration
+loss:
+  # Physical parameters
+  rho: 1060.0        # Blood density (kg/m3)
+  mu: 0.0038         # Blood viscosity (kg/(m.s))
+
+  # Characteristic scales
+  L_char: 0.012      # Characteristic length (m)
+  U_char: 0.14       # Characteristic velocity (m/s)
+  P_char: 6500        #Characteristic pressure
+
+  # Pressure parameters for loss calculation
+  pressure:
+    use_physiological: true
+    physiological_value: 10000.0     # Physiological pressure (Pa)
+    gradient_threshold: 5.0   # pressure gradient threshold (Pa/m)
+    wall_pressure_gradient_threshold: 0.1
+    total_pressure_variation_limit: 0.5
+    smoothness_weight: 0.1
+
+  # WSS parameters for loss calculation
+  wss:
+    calculation:
+      method: "network"  # network or loss
+      wall_threshold_factor: 0.1
+      distance_decay: true
+      d_wall_normalized: true  # d_wall
+      normalized_threshold: 0.1  #
+      use_physiological_range: true
+      physiological_range: [0.0, 10.0]  # WSS range (Pa)
+
+    monitoring:
+      gradient_threshold: 0.1
+      direction_correlation_threshold: 0.1
+
+  # Monitoring configuration for loss calculation
+  monitoring:
+    frequency: 10
+    reasonable_ranges:
+      velocity: [0.0, 0.5]
+      pressure: [-5000, 15000]
+      wss: [0.0, 10.0]
+  wss:
+    enabled: true   # global switch
+  # wall gradient target scale
+  wall_gradient_target_scale: 0.5
+  wall_physical_threshold: 0.00005  # 0.05 mm
+  wall_normalized_threshold: 0.001
+  # Loss weights
+  weights:
+    continuity: 0.1
+    momentum_x: 5.0
+    momentum_y: 5.0 #2.0
+    momentum_z: 5.0  #2.0
+    boundary_velocity: 10.0
+    boundary_pressure_enhanced: 3.0
+    boundary_pressure: 10.0
+    flow_rate_v2: 0.5
+    flow_rate_multi_v2: 0.5  # multi crosssection loss
+    wss: 0.0
+    wall_velocity: 1000.0
+    pressure_smoothness: 0.0
+    wss_physics: 0.0                  # WSS physics loss
+    wall_gradient: 50.0
+    wss_distribution: 0.0
+    boundary_pressure_inlet: 5.0
+
+# Training configuration
+trainer:
+  optimizer:
+    lr: 1.0e-4
+    betas: [0.9, 0.999]
+
+  num_epochs: 1000
+  batch_epochs: 500     # number for each batch
+  validation_freq: 5
+  checkpoint_freq: 10
+  early_stopping_patience: 100
+  output_dir: "pinn_results/training"
+
+  scheduler:
+    factor: 0.9
+    patience: 200
+    min_lr: 1.0e-6
+
+# Evaluation configuration
+evaluation:
+  metrics: ["relative_l2", "mass_conservation", "boundary_satisfaction"]
+  save_predictions: true
+  visualization: true
+
+  # pressure features
+  pressure:
+    use_physiological_pressure: true  # use physiological pressure
+    P_char_physiological: 10000.0     # Physiological (Pa)
+    pressure_gradient_threshold: 5.0   # pressure gradient threshold (Pa/m)
+    wall_pressure_gradient_threshold: 0.1
+    total_pressure_variation_limit: 0.5
+
+  # WSS
+  wss:
+    wall_threshold_factor: 0.02       # (relative L_char)
+    wss_gradient_threshold: 0.1       # WSS
+    wss_direction_correlation_threshold: 0.1  # WSS
+
+  # new geometry feature values
+  geometry_features:
+    area_ratio_index: 1               # the index in TSC feature
+    curvature_indices: [6, 7]         # the index in curvature
+    centerline_dir_indices: [3, 4, 5] # the index in centerline direction
+
+  # monitor
+  monitoring:
+    velocity_range: [0.0, 0.5]        # (m/s)
+    pressure_range: [-5000, 15000]    # (Pa)
+    wss_range: [0.0, 30.0]            # WSS  Pa
+
+
+#
+# config for visulization
+visualization:
+  auto_visualize_after_training: false  # auto visualize after_training
+  generate_all_visualizations: false    # generate_all_visualizations
+  save_prediction_data: true           # save_prediction_data
+  visualization_types:                 # visualization_types
+    velocity_3d: true
+    pressure_3d: true
+    wss_3d: true
+    cross_sections: true
+    streamlines_3d: true
+    interactive_dashboard: true
+    'x_trends': True  # new trend along x axis
+  comparison:
+    enabled: true
+    plot_types: ["scatter", "profile", "histogram", "cross_section", "error_3d"]
+    scatter:
+      fields: ["pressure", "velocity_magnitude", "wss"]
+    profile:
+      direction: "x"  # direction of profile
+    cross_section:
+      n_sections: 5
+      plane_orientation: "xy"
+    error_3d:
+      enabled: true
+      point_size: 3
+
+  # config for output
+  output:
+    predictions_format: 'npz'          # predictions_format: npz or h5
+    include_original_geometry: true    # include_original_geometry data
+    save_metadata: true                # save_metadata
+    compression: true                  # compression or not
+
+  # config for cross section
+  cross_sections:
+    n_sections: 14                     # number of sections
+    include_area_info: true            #  if or not include area info
+    save_section_data: true            # save_section_data
+
+  # 3D viz config
+  three_d:
+    resolution: 'high'                 # resolution low, medium, high
+    color_maps:
+      velocity: 'jet'
+      pressure: 'RdBu_r'
+      wss: 'hot'
+      geometry: 'viridis'
+    opacity: 0.8                      # opacity
+    point_size: 3.0                   # dot size
+
+  # config for report
+  reports:
+    generate_summary_report: true
+    generate_statistics_report: true
+    generate_batch_report: true
+    format: ['json', 'txt', 'md']     # format for report
+
+  # interactive viz
+  interactive:
+    enable_web_viewer: true           # enable_web_viewer
+    embed_plots: true                 # embed_plots
+    auto_open_browser: false          # auto_open_browser
+
+boundary_conditions:
+  p_inlet: 3500.0   # CFD pressure initial value
+
+# ========== Evaluation Configuration ==========
+evaluation:
+  cfd_data_dir: "pinn_results/cfd_data"          # CFD data file directory
+  cfd_data_file: "vessel_S13.0_S32.0_A0.250_cfd.txt"  # CFD file to be evaluated
+  model_checkpoint: "pinn_results/training/checkpoints/best_model.pth"  #
+  output_dir: "pinn_results/evaluation"          # evaluation results
+  device: "cpu"                                 # device
+  metrics:                                        # evaluation index
+    - "rmse"
+    - "rel_l2"
+    - "max_ae"
+    - "r2"
+  visualization:                                  # visualization configuration
+    enable: true
+    plot_types: ["profile", "scatter", "histogram", "3d_comparison"]
+    save_plots: true
+    use_stl: true                                 # use STL file as the background
+    stl_dir: "pinn_results/stl_output/stl_files"              # STL file directory
+  statistics:                                      # Statistics
+    save_table: true
+    table_format: "csv"                            #  csv/ md
+    include_metadata: true
+
+cfd:
+  data_dir: "CFD/cfd_data"
